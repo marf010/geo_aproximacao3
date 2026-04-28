@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+
+<script src="https://cesium.com/downloads/cesiumjs/releases/1.105/Build/Cesium/Cesium.js"></script>
+<link href="https://cesium.com/downloads/cesiumjs/releases/1.105/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+
+<style>
+    html, body, #cesiumContainer {
+        width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden;
+    }
+
+    /* Painel GPS */
+    #gpsInfo {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        background: rgba(0,0,0,0.65);
+        color: white;
+        padding: 10px 14px;
+        border-radius: 8px;
+        font: 14px sans-serif;
+    }
+    #gpsInfo .dot {
+        width:10px;height:10px;border-radius:50%;
+        display:inline-block;margin-right:6px;background:gray;
+    }
+    #gpsInfo.bom .dot { background:#4caf50; }
+    #gpsInfo.medio .dot { background:#ff9800; }
+    #gpsInfo.mau .dot { background:#f44336; }
+
+    /* Painel árvores */
+    #infoArvores {
+        position:absolute;
+        top:90px;
+        left:10px;
+        background:rgba(0,0,0,0.65);
+        color:white;
+        padding:10px;
+        border-radius:8px;
+        font:14px sans-serif;
+    }
+    .verde { color:#00ff88; }
+    .cinza { color:#777; }
+    </style>
+    </head>
+
+    <body>
+
+    <div id="cesiumContainer"></div>
+
+    <div id="gpsInfo">
+        <span class="dot"></span>
+        <span id="gpsTexto">A aguardar GPS…</span>
+    </div>
+
+    <div id="infoArvores">
+        Árvores próximas: <span id="contador">0</span>
+        <div id="lista"></div>
+    </div>
+
+    <script>
+    Cesium.Ion.defaultAccessToken = 'TEU_TOKEN_AQUI';
+
+    const viewer = new Cesium.Viewer('cesiumContainer', {
+        terrainProvider: Cesium.createWorldTerrain()
+    });
+
+
+    // =======================
+    // 📍 ESCOLA
+    // =======================
+    viewer.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(-8.6176, 41.2325, 30),
+        point: { pixelSize: 12, color: Cesium.Color.RED }
+    });
+
+
+    // =======================
+    // 🌳 ÁRVORES
+    // =======================
+    const inventario = [
+        { lng:-8.6180261, lat:41.2331152, nome:'Azevinho' },
+        { lng:-8.6176546, lat:41.2331616, nome:'Faia' },
+        { lng:-8.6169750, lat:41.2331049, nome:'Loureiro' },
+        { lng:-8.6169052, lat:41.2328255, nome:'Ginkgo' }
+    ];
+
+    const arvores = [];
+
+    inventario.forEach(a => {
+        const pos = Cesium.Cartesian3.fromDegrees(a.lng, a.lat, 5);
+
+        const e = viewer.entities.add({
+            position: pos,
+            point: { pixelSize: 0, color: Cesium.Color.LIME },
+            label: { text: a.nome, show:false }
+        });
+
+        arvores.push({ dados:a, entity:e, pos:pos });
+    });
+
+
+    // =======================
+    // 📏 DISTÂNCIA
+    // =======================
+    function verificarArvores(posGPS) {
+
+        let total = 0;
+        let html = "";
+
+        arvores.forEach(a => {
+
+            const dist = Cesium.Cartesian3.distance(posGPS, a.pos);
+
+            if (dist <= 10) {
+                a.entity.point.pixelSize = 14;
+                a.entity.label.show = true;
+
+                total++;
+                html += `<div class="verde">🌳 ${a.dados.nome} (${dist.toFixed(1)}m)</div>`;
+            } else {
+                a.entity.point.pixelSize = 0;
+                a.entity.label.show = false;
+
+                if (dist < 20) {
+                    html += `<div class="cinza">🌲 ${a.dados.nome} (${dist.toFixed(1)}m)</div>`;
+                }
+            }
+        });
+
+        document.getElementById("contador").textContent = total;
+        document.getElementById("lista").innerHTML =
+            html || "<div class='cinza'>Nenhuma árvore próxima</div>";
+    }
+
+
+    // =======================
+    // 📡 GPS (MANTIDO)
+    // =======================
+    const PRECISAO_MAX = 30;
+    let primeira = true;
+
+    const user = viewer.entities.add({
+        show:false,
+        position: Cesium.Cartesian3.fromDegrees(0,0),
+        point:{
+            pixelSize:16,
+            color:Cesium.Color.DODGERBLUE,
+            outlineColor:Cesium.Color.WHITE,
+            outlineWidth:3
+        }
+    });
+
+    const circle = viewer.entities.add({
+        show:false,
+        position: Cesium.Cartesian3.fromDegrees(0,0),
+        ellipse:{
+            semiMajorAxis:10,
+            semiMinorAxis:10,
+            material:Cesium.Color.DODGERBLUE.withAlpha(0.2),
+            outline:true
+        }
+    });
+
+    const gpsInfo = document.getElementById('gpsInfo');
+    const gpsTxt = document.getElementById('gpsTexto');
+
+    function atualizarPainel(acc){
+        gpsTxt.textContent = `Precisão GPS: ±${Math.round(acc)} m`;
+        gpsInfo.className =
+            acc<=10 ? 'bom' :
+            acc<=30 ? 'medio' : 'mau';
+    }
+
+    navigator.geolocation.watchPosition(pos => {
+
+        const { latitude, longitude, accuracy } = pos.coords;
+
+        atualizarPainel(accuracy);
+
+        if (accuracy > PRECISAO_MAX) {
+            gpsTxt.textContent = `A fixar sinal… ±${Math.round(accuracy)} m`;
+            gpsInfo.className = 'mau';
+            return;
+        }
+
+        const p = Cesium.Cartesian3.fromDegrees(longitude, latitude, 2);
+
+        user.position = p;
+        user.show = true;
+
+        circle.position = p;
+        circle.ellipse.semiMajorAxis = accuracy;
+        circle.ellipse.semiMinorAxis = accuracy;
+        circle.show = true;
+
+        // 👉 DETEÇÃO DE ÁRVORES
+        verificarArvores(p);
+
+        if (primeira) {
+            primeira = false;
+            viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, 120),
+                duration: 1.5
+            });
+        }
+
+    }, err => {
+        gpsTxt.textContent = "Erro GPS";
+    }, {
+        enableHighAccuracy:true,
+        maximumAge:0,
+        timeout:20000
+    });
+
+
+    // =======================
+    // 🎥 CÂMERA INICIAL
+    // =======================
+    viewer.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(-8.6176, 41.2325, 200)
+    });
+</script>
+
+</body>
+</html>
